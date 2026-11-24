@@ -20,5 +20,6 @@ include("enumeration.jl")
 include("properties.jl")
 include("genetic.jl")
 include("genetic_operators.jl")
+include("method.jl")
 
 end
