@@ -4,6 +4,7 @@ using DocStringExtensions
 
 include("utils.jl")
 include("Probe/Probe.jl")
+include("Phalcon/Phalcon.jl")
 include("frangel/method.jl")
 
 end # module Garden
