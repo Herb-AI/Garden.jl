@@ -4,7 +4,9 @@ import Random
 
 import Garden.Phalcon: GeneticIterator, add_to_population!, initialize!, output_interpreter,
     program_cost, with_outputs!, random_subtree, replace_at_path, crossover, mutate,
-    _applicable_mutations, _mutation_replace, _mutation_delete, _mutation_insert
+    _applicable_mutations, _mutation_replace, _mutation_delete, _mutation_insert,
+    next_generation!, find_solution!, population_outputs, update_cost!
+import Garden.Phalcon: Property, program_interpreter, property_cost, property_grammar
 import Herb: @csgrammar, IOExample, Problem, RuleNode, get_children, get_rule, return_type
 
 rule_index(grammar, rhs) = findfirst(r -> r == rhs, grammar.rules)
@@ -34,7 +36,10 @@ safe_div(a, b) = b == 0 ? nothing : div(a, b)
 
         @test issorted(iter.population)
         @test length(iter.population) == 5
-        @test all(individual.cost == iter.population[1].cost for individual in iter.population)
+        @test all(
+            individual.cost == iter.population[1].cost
+                for individual in iter.population
+        )
         @test length(Set(individual.program._val for individual in iter.population)) == 5
 
         for _ in 1:100
@@ -319,4 +324,248 @@ end
         end
         @test length(results) >= 2
     end
+end
+
+@testset "PHALCON genetic generations" begin
+    grammar = @csgrammar begin
+        Int = 0 | 1 | _arg_1
+        Int = Int + Int
+        Int = Int * Int
+    end
+
+    targets = [2x + 1 for x in 1:5]
+    problem = Problem(
+        [
+            IOExample(Dict(:_arg_1 => x), 2x + 1)
+                for x in 1:5
+        ]
+    )
+    cost(outputs) = sum(abs.(outputs .- targets))
+
+    @testset "find_solution! finds 2x + 1" begin
+        iter = GeneticIterator(
+            grammar,
+            :Int,
+            problem;
+            rng = Random.MersenneTwister(1),
+            cost = cost,
+            population_size = 20,
+            candidate_pool_size = 1000,
+            max_extension_cost = 1,
+            max_program_size = 50,
+            max_generations_without_improvement = 10,
+        )
+        initialize!(iter)
+        solution = find_solution!(iter)
+
+        @test solution !== nothing
+        @test solution isa RuleNode
+        @test solution._val == targets
+        @test iter.population[1].cost == -Inf
+    end
+
+    @testset "unreachable targets stop the search" begin
+        plus_grammar = @csgrammar begin
+            Int = 0 | 1 | _arg_1
+            Int = Int + Int
+        end
+        square_targets = [x * x for x in 1:5]
+        square_problem = Problem(
+            [
+                IOExample(Dict(:_arg_1 => x), x * x)
+                    for x in 1:5
+            ]
+        )
+        square_cost(outputs) = sum(abs.(outputs .- square_targets))
+
+        iter = GeneticIterator(
+            plus_grammar,
+            :Int,
+            square_problem;
+            rng = Random.MersenneTwister(1),
+            cost = square_cost,
+            population_size = 20,
+            candidate_pool_size = 100,
+            max_extension_cost = 1,
+            max_program_size = 50,
+            max_generations_without_improvement = 3,
+        )
+        initialize!(iter)
+
+        @test find_solution!(iter) === nothing
+        @test iter.population[1].cost > 0
+    end
+
+    @testset "update_cost! recomputes or restarts the population" begin
+        update_targets = [2x + 1 for x in 1:5]
+        update_cost(outputs) = sum(abs.(outputs .- update_targets))
+
+        iter = GeneticIterator(
+            grammar,
+            :Int,
+            problem;
+            rng = Random.MersenneTwister(2),
+            population_size = 10,
+            max_extension_cost = 1,
+        )
+        initialize!(iter)
+        initial_programs = Set(individual.program for individual in iter.population)
+        @test population_outputs(iter) ==
+            [individual.program._val for individual in iter.population]
+
+        update_cost!(iter, update_cost; restart = false)
+        @test Set(individual.program for individual in iter.population) == initial_programs
+        @test issorted(iter.population)
+        @test all(
+            individual.cost == program_cost(iter, individual.program)
+                for individual in iter.population
+        )
+
+        update_cost!(iter, update_cost; restart = true)
+        fresh = GeneticIterator(
+            grammar,
+            :Int,
+            problem;
+            rng = Random.MersenneTwister(3),
+            cost = update_cost,
+            population_size = 10,
+            max_extension_cost = 1,
+        )
+        initialize!(fresh)
+        @test length(iter.population) == length(fresh.population)
+        @test Set(individual.program for individual in iter.population) ==
+            Set(individual.program for individual in fresh.population)
+        start_extensions = Set(iter.extensions[:Int])
+        @test all(
+            individual.program in start_extensions
+                for individual in iter.population
+        )
+    end
+
+    @testset "update_cost! with the property cost" begin
+        property_g, output_rule = property_grammar(grammar, :Int)
+        property_interp = program_interpreter(property_g; target_module = @__MODULE__)
+        inputs_ = [Dict(:_arg_1 => x) for x in 1:5]
+        output_property(values) = Property(RuleNode(output_rule), values, 1, 1)
+        one_property = [output_property(Any[3, 5, 7, 9, 11])]
+        two_properties = [one_property[1], output_property(Any[1, 2, 3, 4, 5])]
+        cost_one = property_cost(one_property, property_interp, inputs_)
+        cost_two = property_cost(two_properties, property_interp, inputs_)
+
+        iter = GeneticIterator(
+            grammar,
+            :Int,
+            problem;
+            rng = Random.MersenneTwister(5),
+            population_size = 10,
+            max_extension_cost = 1,
+        )
+        initialize!(iter)
+        outputs = population_outputs(iter)
+        @test cost_one.(outputs) != cost_two.(outputs)
+
+        update_cost!(iter, cost_one; restart = false)
+        update_cost!(iter, cost_two; restart = false)
+        fresh_cost = property_cost(two_properties, property_interp, inputs_)
+        @test issorted(iter.population)
+        @test all(
+            individual.cost == fresh_cost(individual.program._val)
+                for individual in iter.population
+        )
+    end
+
+    @testset "iteration yields RuleNodes starting with the initial population" begin
+        iter = GeneticIterator(
+            grammar,
+            :Int,
+            problem;
+            rng = Random.MersenneTwister(4),
+            cost = cost,
+            population_size = 10,
+            candidate_pool_size = 20,
+            max_extension_cost = 1,
+            max_generations_without_improvement = 2,
+        )
+        initialize!(iter)
+        initial = [individual.program for individual in iter.population]
+
+        yielded = RuleNode[]
+        state = iterate(iter)
+        while state !== nothing && length(yielded) < 25
+            program, next_state = state
+            push!(yielded, program)
+            state = iterate(iter, next_state)
+        end
+
+        @test length(yielded) >= length(initial)
+        @test all(program isa RuleNode for program in yielded)
+        @test yielded[1:length(initial)] == initial
+
+        # With a limit of one generation the original yields only the initial
+        # population.
+        iter.max_generations_without_improvement = 1
+        initialize!(iter)
+        initial = [individual.program for individual in iter.population]
+        @test collect(Iterators.take(iter, 1000)) == initial
+    end
+end
+
+@testset "PHALCON genetic cost sequence" begin
+    grammar = @csgrammar begin
+        Int = 0 | 1 | _arg_1
+        Int = Int + Int
+        Int = Int * Int
+    end
+
+    targets = [2x + 1 for x in 1:5]
+    problem = Problem([IOExample(Dict(:_arg_1 => x), 2x + 1) for x in 1:5])
+    cost(outputs) = sum(abs.(outputs .- targets))
+
+    # Population costs of the initial population and the first five generations
+    # for seed 1, computed with the reference implementation of the genetic
+    # search on this `2x + 1` task:
+    #   initial: [5, 15, 20, 25, 26, 30, 35]
+    #   generation 1: [-Inf, 5, 7, 10, 10, 15, 20, 25, 26, 27, 30, 35, 40]
+    #   generation 2: [-Inf, 5, 7, 10, 10, 15, 20, 25, 26, 27, 30, 35, 37, 40]
+    #   generation 3: the same as generation 2
+    #   generation 4: [-Inf, 5, 7, 10, 10, 15, 20, 25, 25, 26, 27, 30, 35, 37,
+    #                  40, 77]
+    #   generation 5: [-Inf, 5, 5, 7, 10, 10, 15, 15, 15, 20, 25, 25, 26, 27,
+    #                  30, 35, 37, 40, 45, 77]
+    # The operators draw the random stream in the reference order, so the
+    # sequence matches the reference exactly. The search finds the exact
+    # solution in the first generation. Julia 1.10 draws a different random
+    # stream for the same seed, so there only the ordering is checked.
+    iter = GeneticIterator(
+        grammar,
+        :Int,
+        problem;
+        rng = Random.MersenneTwister(1),
+        cost = cost,
+        population_size = 20,
+        candidate_pool_size = 1000,
+        max_extension_cost = 1,
+        max_program_size = 50,
+        max_generations_without_improvement = 10,
+    )
+    initialize!(iter)
+
+    sequence = [[individual.cost for individual in iter.population]]
+    for _ in 1:5
+        next_generation!(iter)
+        push!(sequence, [individual.cost for individual in iter.population])
+    end
+
+    @test sequence[1] == [5.0, 15.0, 20.0, 25.0, 26.0, 30.0, 35.0]
+    @test all(issorted, sequence)
+    @test all(costs[1] == -Inf for costs in sequence[2:end])
+
+    VERSION >= v"1.11" && @test sequence == [
+        [5.0, 15.0, 20.0, 25.0, 26.0, 30.0, 35.0],
+        [-Inf, 5.0, 7.0, 10.0, 10.0, 15.0, 20.0, 25.0, 26.0, 27.0, 30.0, 35.0, 40.0],
+        [-Inf, 5.0, 7.0, 10.0, 10.0, 15.0, 20.0, 25.0, 26.0, 27.0, 30.0, 35.0, 37.0, 40.0],
+        [-Inf, 5.0, 7.0, 10.0, 10.0, 15.0, 20.0, 25.0, 26.0, 27.0, 30.0, 35.0, 37.0, 40.0],
+        [-Inf, 5.0, 7.0, 10.0, 10.0, 15.0, 20.0, 25.0, 25.0, 26.0, 27.0, 30.0, 35.0, 37.0, 40.0, 77.0],
+        [-Inf, 5.0, 5.0, 7.0, 10.0, 10.0, 15.0, 15.0, 15.0, 20.0, 25.0, 25.0, 26.0, 27.0, 30.0, 35.0, 37.0, 40.0, 45.0, 77.0],
+    ]
 end

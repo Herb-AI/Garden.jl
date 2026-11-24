@@ -224,3 +224,225 @@ function initialize!(iter::GeneticIterator)
 
     return iter
 end
+
+"""
+    $(TYPEDSIGNATURES)
+
+Initialize the iterator when it has not been prepared yet.
+"""
+function _ensure_initialized!(iter::GeneticIterator)
+    if isnothing(iter.interp) || isempty(iter.extensions)
+        initialize!(iter)
+    end
+    return iter
+end
+
+"""
+    $(TYPEDSIGNATURES)
+
+Return the sum of the costs of all population members.
+"""
+function _total_cost(iter::GeneticIterator)::Float64
+    return sum(individual.cost for individual in iter.population; init = 0.0)
+end
+
+"""
+    $(TYPEDSIGNATURES)
+
+Create one generation from the current population.
+
+Parents are drawn uniformly with replacement from the members larger than one
+node. For every batch, two mutations, one crossover and one mutation of that
+crossover are offered to the population. All four children are added before the
+stop conditions are checked. The deadline is checked before the batch and after
+the first three children; when it expires, the rest of that batch is neither
+built nor added.
+"""
+function next_generation!(
+        iter::GeneticIterator;
+        deadline::Float64 = Inf
+    )
+    pool = [
+        individual for individual in iter.population
+            if length(individual.program) > 1
+    ]
+    isempty(pool) && throw(ArgumentError("The selection pool is empty"))
+
+    rounds = cld(iter.candidate_pool_size, 4)
+    for _ in 1:rounds
+        time() >= deadline && return iter
+
+        p1 = rand(iter.rng, pool).program
+        p2 = rand(iter.rng, pool).program
+
+        c1 = mutate(iter, p1)
+        time() >= deadline && return iter
+        c2 = mutate(iter, p2)
+        time() >= deadline && return iter
+        c3 = crossover(iter, p1, p2)
+        time() >= deadline && return iter
+        c4 = mutate(iter, c3)
+
+        add_to_population!(iter, c1)
+        add_to_population!(iter, c2)
+        add_to_population!(iter, c3)
+        add_to_population!(iter, c4)
+
+        !isempty(iter.population) && iter.population[1].cost == -Inf && return iter
+        length(iter.population) == iter.population_size &&
+            iter.population[end].cost == 0 && return iter
+    end
+    return iter
+end
+
+"""
+    $(TYPEDSIGNATURES)
+
+Search for an exact solution by repeatedly building new generations.
+
+Returns the best program when its cost is `-Inf`, and `nothing` when the total
+population cost is zero, when the total cost has not changed for
+`max_generations_without_improvement` generations, or when the deadline
+expires. The deadline is a `time()` value and is checked before every batch and
+between the children of a batch.
+"""
+function find_solution!(
+        iter::GeneticIterator;
+        deadline::Float64 = Inf
+    )::Union{RuleNode, Nothing}
+    _ensure_initialized!(iter)
+    time() >= deadline && return nothing
+
+    if !isempty(iter.population) && iter.population[1].cost == -Inf
+        return iter.population[1].program
+    end
+
+    previous_total = _total_cost(iter)
+    stagnant = 0
+
+    while stagnant < iter.max_generations_without_improvement
+        next_generation!(iter; deadline)
+
+        if !isempty(iter.population) && iter.population[1].cost == -Inf
+            return iter.population[1].program
+        end
+
+        total = _total_cost(iter)
+        if total == previous_total
+            stagnant += 1
+        else
+            stagnant = 0
+            previous_total = total
+        end
+
+        total == 0 && return nothing
+    end
+
+    return nothing
+end
+
+"""
+    $(TYPEDSIGNATURES)
+
+Return the output vectors of the population, best member first.
+"""
+function population_outputs(iter::GeneticIterator)
+    return [individual.program._val for individual in iter.population]
+end
+
+"""
+    $(TYPEDSIGNATURES)
+
+Replace the cost function of the iterator.
+
+When `restart` is true the population is filled again from the starting
+extensions. Otherwise every member keeps its program, gets a new cost and the
+population is sorted again.
+"""
+function update_cost!(
+        iter::GeneticIterator,
+        cost;
+        restart::Bool = iter.restart_on_cost_change
+    )
+    _ensure_initialized!(iter)
+    iter.cost = cost
+
+    if restart
+        empty!(iter.population)
+        for node in iter.extensions[get_starting_symbol(iter)]
+            add_to_population!(iter, node; count = false)
+        end
+    else
+        for i in eachindex(iter.population)
+            individual = iter.population[i]
+            iter.population[i] = Individual(
+                individual.program,
+                program_cost(iter, individual.program),
+            )
+        end
+        sort!(iter.population)
+    end
+
+    return iter
+end
+
+"""
+    GeneticGenerationState
+
+Iteration state for [`GeneticIterator`](@ref): the next population index, the
+previous total cost and the number of generations without improvement.
+"""
+struct GeneticGenerationState
+    index::Int
+    previous_total::Float64
+    stagnant::Int
+end
+
+function _iterate_generation(iter::GeneticIterator, state::GeneticGenerationState)
+    index = state.index
+    previous_total = state.previous_total
+    stagnant = state.stagnant
+
+    while true
+        if index <= length(iter.population)
+            program = iter.population[index].program
+            return program, GeneticGenerationState(index + 1, previous_total, stagnant)
+        end
+
+        # The last n population totals, counting the initial population, are
+        # equal: stop before building another generation, as the original does.
+        stagnant >= iter.max_generations_without_improvement - 1 && return nothing
+
+        next_generation!(iter)
+        total = _total_cost(iter)
+        if total == previous_total
+            stagnant += 1
+        else
+            stagnant = 0
+            previous_total = total
+        end
+        index = 1
+    end
+    return
+end
+
+"""
+    $(TYPEDSIGNATURES)
+
+Yield the population programs generation by generation, starting with the
+initial population.
+
+Iteration stops after a generation when the total population cost of the last
+`max_generations_without_improvement` generations, counting the initial
+population, is the same. This differs from [`find_solution!`](@ref), which
+follows the original's synthesis loop instead.
+"""
+function Base.iterate(iter::GeneticIterator)
+    _ensure_initialized!(iter)
+    state = GeneticGenerationState(1, _total_cost(iter), 0)
+    return _iterate_generation(iter, state)
+end
+
+function Base.iterate(iter::GeneticIterator, state::GeneticGenerationState)
+    return _iterate_generation(iter, state)
+end
