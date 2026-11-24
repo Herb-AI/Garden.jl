@@ -7,12 +7,16 @@ module Phalcon
 
 import DocStringExtensions: TYPEDSIGNATURES
 import Herb: AbstractGrammar, AbstractRuleNode, Contains, ContextSensitiveGrammar,
-    RuleNode, get_children, get_rule
+    GenericSolver, Problem, RuleNode, Solver, get_children, get_grammar,
+    get_rule, get_starting_symbol, return_type, @programiterator
 import Herb.HerbGrammar: add_rule!, addconstraint!
 import Herb.HerbInterpret: make_interpreter, make_rule_interpreter
+import Herb.HerbSearch
+import Random: AbstractRNG, default_rng
 
 include("evaluation.jl")
 include("enumeration.jl")
 include("properties.jl")
+include("genetic.jl")
 
 end
