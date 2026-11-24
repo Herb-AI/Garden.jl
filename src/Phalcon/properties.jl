@@ -211,3 +211,41 @@ function select_property(;
 
     return (best, evaluations(enumerator))
 end
+
+"""
+    $(TYPEDSIGNATURES)
+
+Return a cost function that counts, over all properties and all examples, how
+often a property's value differs from its target value when the candidate
+outputs are substituted for the output symbol.
+
+`interp` evaluates a complete program on one input dictionary, as built by
+[`program_interpreter`](@ref) for the property grammar. The extended inputs are
+built once per call. The cost is always zero when `properties` is empty.
+"""
+function property_cost(
+        properties::Vector{Property},
+        interp,
+        inputs::Vector
+    )::Function
+    function cost(outputs::AbstractVector)::Int
+        extended_inputs = Vector{Dict{Symbol, Any}}(undef, length(inputs))
+        for i in eachindex(inputs)
+            extended_inputs[i] = merge(
+                inputs[i],
+                Dict{Symbol, Any}(OUTPUT_SYMBOL => outputs[i]),
+            )
+        end
+
+        total = 0
+        for property in properties
+            for i in eachindex(inputs)
+                value = interp(property.program, extended_inputs[i])
+                value != property.target_values[i] && (total += 1)
+            end
+        end
+        return total
+    end
+
+    return cost
+end

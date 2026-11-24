@@ -15,6 +15,21 @@ end
 """
     $(TYPEDSIGNATURES)
 
+Return an interpreter that evaluates a complete program on one input
+dictionary, as `interp(program, input)`.
+
+It keeps no outputs in the program, so one program can be evaluated many times
+without copying it. The primitives of the grammar are resolved in
+`target_module`; the generated code lives in HerbInterpret, its default place,
+so `target_module` does not need to import HerbCore.
+"""
+function program_interpreter(grammar::AbstractGrammar; target_module::Module)
+    return make_interpreter(grammar; target_module)
+end
+
+"""
+    $(TYPEDSIGNATURES)
+
 Evaluate `node` on every example in `inputs` and store the result in its `_val`
 field.
 

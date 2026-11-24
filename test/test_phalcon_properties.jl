@@ -2,7 +2,8 @@ using Test
 
 import HerbBenchmarks
 import Garden.Phalcon: OUTPUT_SYMBOL, Property, enumerate_by_cost, evaluations,
-    infer_output_type, output_interpreter, property_grammar, select_property, with_outputs!
+    infer_output_type, output_interpreter, program_interpreter, property_cost,
+    property_grammar, select_property, with_outputs!
 import Herb: @csgrammar, AbstractRuleNode, Contains, RuleNode, get_children, get_rule
 
 rule_index(grammar, rhs) = findfirst(r -> r == rhs, grammar.rules)
@@ -343,5 +344,49 @@ end
 
         @test evaluations(enumerator) == 10_000
         @test elapsed < 120
+    end
+end
+
+@testset "Property-based cost" begin
+    grammar = @csgrammar begin
+        Int = 0 | 1 | 2 | _arg_1
+        Int = Int + Int
+        Int = Int * Int
+    end
+
+    inputs = [Dict(:_arg_1 => x) for x in 1:4]
+    target_outputs = Any[2, 4, 6, 8]
+
+    property_g, output_rule = property_grammar(grammar, :Int)
+    interp = program_interpreter(property_g; target_module = @__MODULE__)
+
+    identity_property = Property(RuleNode(output_rule), Any[2, 4, 6, 8], 3, 5)
+
+    plus_rule = rule_index(property_g, :(Int + Int))
+    double_property = Property(
+        RuleNode(plus_rule, [RuleNode(output_rule), RuleNode(output_rule)]),
+        Any[4, 8, 12, 16],
+        2,
+        9,
+    )
+    properties = [identity_property, double_property]
+
+    @testset "Cost is zero for the target outputs" begin
+        cost = property_cost(properties, interp, inputs)
+        @test cost(target_outputs) == 0
+    end
+
+    @testset "Cost matches a hand count" begin
+        cost = property_cost(properties, interp, inputs)
+        # identity differs at the fourth example, double differs at the fourth
+        @test cost(Any[2, 4, 6, 7]) == 2
+        # identity differs everywhere, double differs everywhere
+        @test cost(Any[1, 2, 3, 4]) == 8
+    end
+
+    @testset "Cost without properties is zero" begin
+        cost = property_cost(Property[], interp, inputs)
+        @test cost(target_outputs) == 0
+        @test cost(Any[1, 2, 3, 4]) == 0
     end
 end

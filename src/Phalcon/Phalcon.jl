@@ -9,7 +9,7 @@ import DocStringExtensions: TYPEDSIGNATURES
 import Herb: AbstractGrammar, AbstractRuleNode, Contains, ContextSensitiveGrammar,
     RuleNode, get_children, get_rule
 import Herb.HerbGrammar: add_rule!, addconstraint!
-import Herb.HerbInterpret: make_rule_interpreter
+import Herb.HerbInterpret: make_interpreter, make_rule_interpreter
 
 include("evaluation.jl")
 include("enumeration.jl")
