@@ -1,5 +1,5 @@
 """
-    $(TYPEDSIGNATURES)
+    Individual(program::RuleNode, cost::Float64)
 
 One member of a genetic-search population: a program and its cost.
 
@@ -45,6 +45,8 @@ extensions of every grammar type and the initial population.
     population::Vector{Individual} = Individual[],
     extensions::Dict{Symbol, Vector{RuleNode}} = Dict{Symbol, Vector{RuleNode}}(),
     programs_evaluated::Int = 0,
+    recursive_rules::Vector{Bool} = Bool[],
+    recursive_types::Set{Symbol} = Set{Symbol}(),
 )
 
 """
@@ -155,7 +157,7 @@ end
 Prepare the iterator for search.
 
 Builds the interpreter when none was supplied, fills the default rule costs,
-enumerates the extensions of every grammar type in
+computes the recursive rules, enumerates the extensions of every grammar type in
 one bank in grammar order up to `max_extension_cost`, and fills the population
 with the extensions of the starting symbol. Throws an `ArgumentError` when a
 type has no extension within the configured cost.
@@ -172,6 +174,18 @@ function initialize!(iter::GeneticIterator)
             grammar.rules[rule] isa Expr ? 1 : 0
                 for rule in eachindex(grammar.rules)
         ]
+    end
+
+    iter.recursive_rules = Bool[]
+    for rule in eachindex(grammar.rules)
+        recursive = grammar.rules[rule] === nothing ? false :
+            return_type(grammar, rule) in grammar.childtypes[rule]
+        push!(iter.recursive_rules, recursive)
+    end
+    iter.recursive_types = Set{Symbol}()
+    for rule in eachindex(iter.recursive_rules)
+        iter.recursive_rules[rule] || continue
+        push!(iter.recursive_types, return_type(grammar, rule))
     end
 
     inputs = [io.in for io in iter.problem.spec]

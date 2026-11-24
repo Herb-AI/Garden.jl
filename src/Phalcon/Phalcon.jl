@@ -13,10 +13,12 @@ import Herb.HerbGrammar: add_rule!, addconstraint!
 import Herb.HerbInterpret: make_interpreter, make_rule_interpreter
 import Herb.HerbSearch
 import Random: AbstractRNG, default_rng
+import StatsBase: Weights, sample
 
 include("evaluation.jl")
 include("enumeration.jl")
 include("properties.jl")
 include("genetic.jl")
+include("genetic_operators.jl")
 
 end
