@@ -40,6 +40,30 @@ concat(a, b) = a * b
         )
     end
 
+    @testset "A primitive that throws on some examples does not stop the search" begin
+        div_grammar = @csgrammar begin
+            Int = 0 | 1 | 2 | _arg_1
+            Int = Int + Int
+            Int = div(Int, Int)
+            Bool = Int == Int
+        end
+        div_inputs = [Dict(:_arg_1 => x) for x in 0:4]
+        div_problem = Problem([IOExample(input, input[:_arg_1] + 2) for input in div_inputs])
+        result = phalcon(
+            div_problem,
+            div_grammar,
+            :Int;
+            target_module = @__MODULE__,
+            property_types = [:Int, :Bool],
+            rng = Random.Xoshiro(1234),
+            timeout = 60,
+        )
+        @test result.solution !== nothing
+        div_evaluator = output_interpreter(div_grammar; target_module = @__MODULE__)
+        @test with_outputs!(div_evaluator, deepcopy(result.solution), div_inputs)._val ==
+            [x + 2 for x in 0:4]
+    end
+
     @testset "Arithmetic task is solved" begin
         result = run_arithmetic()
 

@@ -102,7 +102,10 @@ Evaluate `node` on every example in `inputs` and store the result in its `_val`
 field.
 
 Every child of `node` must have been evaluated before. The rule is evaluated
-for all examples in one batch, and an exception from the rule propagates.
+for all examples in one batch. When that batch throws, the rule is evaluated
+example by example and an example that throws gets the output `nothing`, so a
+primitive that fails on some inputs only rejects the programs that use it
+there. Interrupts are not caught.
 
 When the complete result exceeds `max_output_bytes` bytes, every element of the
 result becomes `nothing`, as in the original implementation.
@@ -117,13 +120,43 @@ function evaluate_node!(
     children = get_children(node)
     child_values = AbstractVector[_as_rulenode(child)._val for child in children]
 
-    result = interp(rule, child_values, inputs)::Vector
+    result = try
+        interp(rule, child_values, inputs)::Vector
+    catch err
+        err isa InterruptException && rethrow()
+        _evaluate_examples(interp, rule, child_values, inputs)
+    end
 
     if max_output_bytes < typemax(Int) && _exceeds_output_limit(result, max_output_bytes)
         result = fill(nothing, length(result))
     end
 
     node._val = result
+    return result
+end
+
+"""
+    $(TYPEDSIGNATURES)
+
+Evaluate `rule` separately on every example, with `nothing` as the output of an
+example on which it throws.
+"""
+function _evaluate_examples(
+        interp,
+        rule::Int,
+        child_values::Vector{AbstractVector},
+        inputs::AbstractVector,
+    )::Vector
+    result = Vector{Any}(undef, length(inputs))
+    for i in eachindex(inputs)
+        example_children = AbstractVector[values[i:i] for values in child_values]
+        result[i] = try
+            only(interp(rule, example_children, inputs[i:i]))
+        catch err
+            err isa InterruptException && rethrow()
+            nothing
+        end
+    end
     return result
 end
 

@@ -226,8 +226,9 @@ outputs are substituted for the output symbol.
 
 `interp` evaluates a complete program on one input dictionary, as built by
 [`program_interpreter`](@ref) for the property grammar. The extended inputs are
-built once per distinct output vector. The cost is always zero when `properties`
-is empty.
+built once per distinct output vector. A property that throws on a candidate
+output counts as a disagreement. The cost is always zero when `properties` is
+empty.
 
 The cost depends only on the output vector, so it is memoized in a cache that
 belongs to the returned function. A new function is built for every property
@@ -260,7 +261,13 @@ function property_cost(
         total = 0
         for property in properties
             for i in eachindex(inputs)
-                value = interp(property.program, extended_inputs[i])
+                value = try
+                    interp(property.program, extended_inputs[i])
+                catch err
+                    err isa InterruptException && rethrow()
+                    nothing
+                end
+                # A property that throws on a candidate output disagrees with it.
                 value != property.target_values[i] && (total += 1)
             end
         end

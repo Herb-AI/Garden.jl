@@ -48,7 +48,7 @@ concat(a, b) = a * b
         end
     end
 
-    @testset "Evaluation errors propagate" begin
+    @testset "An example that throws gets nothing" begin
         grammar = @csgrammar begin
             Int = 1 | _arg_1
             Int = div(Int, Int)
@@ -57,11 +57,19 @@ concat(a, b) = a * b
         interp = output_interpreter(grammar; target_module = @__MODULE__)
         div_rule = rule_index(grammar, :(div(Int, Int)))
         arg = RuleNode(rule_index(grammar, :_arg_1))
-        program = RuleNode(div_rule, [arg, arg])
         inputs = [Dict{Symbol, Any}(:_arg_1 => k) for k in [1, 0, 2]]
 
-        @test_throws DivideError with_outputs!(interp, program, inputs)
+        program = RuleNode(div_rule, [arg, arg])
+        @test with_outputs!(interp, program, inputs)._val == Any[1, nothing, 1]
         @test arg._val == Any[1, 0, 2]
+
+        # A failed child output makes the parent fail on that example only.
+        nested = RuleNode(div_rule, [arg, RuleNode(div_rule, [arg, arg])])
+        @test with_outputs!(interp, nested, inputs)._val == Any[1, nothing, 2]
+
+        # Without any exception the batch result is returned unchanged.
+        safe = RuleNode(div_rule, [arg, RuleNode(rule_index(grammar, 1))])
+        @test with_outputs!(interp, safe, inputs)._val == [1, 0, 2]
     end
 
     @testset "Output limit turns every example into nothing" begin

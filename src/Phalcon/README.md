@@ -74,7 +74,7 @@ selected before the second search succeeds.
 
 | File | Contents |
 | --- | --- |
-| `evaluation.jl` | `output_interpreter` builds a rule-local interpreter with `HerbInterpret.make_rule_interpreter`, and `program_interpreter` a whole-program interpreter with `HerbInterpret.make_interpreter` (used for the property cost, as in the original). `evaluate_node!` evaluates one rule from the outputs of its children, propagates an exception from the rule, applies a byte budget per node, and `with_outputs!` fills the `_val` field of every node of a program. |
+| `evaluation.jl` | `output_interpreter` builds a rule-local interpreter with `HerbInterpret.make_rule_interpreter`, and `program_interpreter` a whole-program interpreter with `HerbInterpret.make_interpreter` (used for the property cost, as in the original). `evaluate_node!` evaluates one rule from the outputs of its children, gives `nothing` for an example on which the rule throws, applies a byte budget per node, and `with_outputs!` fills the `_val` field of every node of a program. |
 | `enumeration.jl` | `OutputBank` enumerates programs bottom-up in increasing rule-cost order and keeps one program per distinct output vector and return type. Buckets are built one program at a time in the order of the original's `ResumableCostBasedBus`, and `enumerate_by_cost` can be bounded by a cost limit, an evaluation budget and a byte budget. |
 | `properties.jl` | `property_grammar` extends a grammar with an output rule, `infer_output_type` resolves the output type of a start symbol, `Property` stores a property program and its target values, `select_property` searches for a property that few sample programs agree with and returns nothing without enumerating when the budget is zero or no property type has a finite expression, and `property_cost` turns a set of properties into a cost function. |
 | `genetic.jl` | `GeneticIterator` maintains an output-diverse population ordered by cost, builds the initial population and extension bank from one bank over all grammar types, searches with `find_solution!` (each generation draws parents from the population as it was at its start, while children enter the population immediately), and recomputes or restarts the population with `update_cost!`. It also enforces the program-size and per-node output-size limits. |
@@ -219,7 +219,7 @@ original. The first three make the search faster. They change no search
 decision for outputs whose types a property cannot tell apart, and on the
 benchmark every solution and every count is identical to the original. The
 fourth only removes evaluations that observational equivalence always rejected,
-but it can still change which property is chosen. The last two fix problems of
+but it can still change which property is chosen. The last three fix problems of
 the original and do change behaviour.
 
 - **Property cost cache:** the cost of an output vector is computed once per
@@ -245,3 +245,8 @@ the original and do change behaviour.
   original can select it again, which doubles its weight in the property cost and
   uses one of the `max_properties` slots. This can change which property is
   selected.
+- **A failing example gives `nothing`:** when a rule throws on some examples,
+  only those examples get the output `nothing`, and a property that throws on a
+  candidate output counts as a disagreement. The original lets the exception end
+  the whole search, so it can only run DSLs whose primitives never throw (such as
+  the SMT-LIB string semantics). Runs without exceptions are unchanged.

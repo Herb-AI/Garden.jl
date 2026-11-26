@@ -251,6 +251,28 @@ end
         @test cost(Any[1, 2, 3, 4]) == 8
     end
 
+    @testset "A property that throws counts as a disagreement" begin
+        div_grammar = @csgrammar begin
+            Int = 1 | _arg_1
+            Int = div(Int, Int)
+        end
+        div_property_g, div_output_rule = property_grammar(div_grammar, :Int)
+        div_interp = program_interpreter(div_property_g; target_module = @__MODULE__)
+        div_rule = rule_index(div_property_g, :(div(Int, Int)))
+        # div(1, y): 1 for y = 1, 0 for y = 2, throws for y = 0
+        inverse = Property(
+            RuleNode(div_rule, [RuleNode(rule_index(div_property_g, 1)), RuleNode(div_output_rule)]),
+            Any[1, 0],
+            1,
+            3,
+        )
+        div_inputs = [Dict(:_arg_1 => x) for x in 1:2]
+        cost = property_cost([inverse], div_interp, div_inputs)
+        @test cost(Any[1, 2]) == 0
+        @test cost(Any[0, 2]) == 1
+        @test cost(Any[0, 0]) == 2
+    end
+
     @testset "Cost without properties is zero" begin
         cost = property_cost(Property[], interp, inputs)
         @test cost(target_outputs) == 0
