@@ -246,4 +246,51 @@ end
         @test cost(target_outputs) == 0
         @test cost(Any[1, 2, 3, 4]) == 0
     end
+
+    @testset "Cost is memoized per output vector" begin
+        function uncached_cost(outputs)
+            total = 0
+            for property in properties
+                for i in eachindex(inputs)
+                    extended = merge(
+                        inputs[i],
+                        Dict{Symbol, Any}(OUTPUT_SYMBOL => outputs[i]),
+                    )
+                    interp(property.program, extended) !=
+                        property.target_values[i] && (total += 1)
+                end
+            end
+            return total
+        end
+
+        evaluations = Ref(0)
+        counting(program, input) = begin
+            evaluations[] += 1
+            interp(program, input)
+        end
+        counted = property_cost(properties, counting, inputs)
+
+        candidates = [
+            target_outputs,
+            copy(target_outputs),
+            Any[2, 4, 6, 7],
+            Any[1, 2, 3, 4],
+            Any[3, 6, 9, 12],
+        ]
+
+        for outputs in candidates
+            @test counted(outputs) == uncached_cost(outputs)
+        end
+
+        # Each distinct output vector is scored once: the two target vectors
+        # share one cache entry and every other candidate has its own.
+        @test evaluations[] ==
+            length(unique(candidates)) * length(properties) * length(inputs)
+
+        evaluations[] = 0
+        for outputs in candidates
+            counted(outputs)
+        end
+        @test evaluations[] == 0
+    end
 end

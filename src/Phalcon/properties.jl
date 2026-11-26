@@ -221,14 +221,29 @@ outputs are substituted for the output symbol.
 
 `interp` evaluates a complete program on one input dictionary, as built by
 [`program_interpreter`](@ref) for the property grammar. The extended inputs are
-built once per call. The cost is always zero when `properties` is empty.
+built once per distinct output vector. The cost is always zero when `properties`
+is empty.
+
+The cost depends only on the output vector, so it is memoized in a cache that
+belongs to the returned function. A new function is built for every property
+set, so a cache is never reused after the properties change. The cache
+assumes two things. Output vectors are never mutated after evaluation (outputs
+are replaced, not changed in place), since a vector is its own key. And outputs
+that are `isequal` get the same cost: this does not hold when one vector mixes
+values like `1`, `1.0` and `true` and a property tells them apart.
 """
 function property_cost(
         properties::Vector{Property},
         interp,
         inputs::Vector
     )::Function
+    isempty(properties) && return _ -> 0
+    cache = Dict{AbstractVector, Int}()
+
     function cost(outputs::AbstractVector)::Int
+        cached = get(cache, outputs, nothing)
+        cached === nothing || return cached
+
         extended_inputs = Vector{Dict{Symbol, Any}}(undef, length(inputs))
         for i in eachindex(inputs)
             extended_inputs[i] = merge(
@@ -244,6 +259,7 @@ function property_cost(
                 value != property.target_values[i] && (total += 1)
             end
         end
+        cache[outputs] = total
         return total
     end
 
