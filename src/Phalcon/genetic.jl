@@ -47,15 +47,23 @@ extensions of every grammar type and the initial population.
     programs_evaluated::Int = 0,
     recursive_rules::Vector{Bool} = Bool[],
     recursive_types::Set{Symbol} = Set{Symbol}(),
+    inputs::Any = nothing,
+    targets::Any = nothing,
 )
 
 """
     $(TYPEDSIGNATURES)
 
 Return the target outputs of the iterator's problem, in specification order.
+
+The vector is built on first use and then reused.
 """
 function _targets(iter::GeneticIterator)
-    return [io.out for io in iter.problem.spec]
+    targets = iter.targets
+    targets === nothing || return targets
+    targets = [io.out for io in iter.problem.spec]
+    iter.targets = targets
+    return targets
 end
 
 """
@@ -96,6 +104,15 @@ end
 """
     $(TYPEDSIGNATURES)
 
+Return the cost by which the population is ordered, for an individual or for a
+bare cost, so that a population search needs no array of costs.
+"""
+_population_cost(individual::Individual) = individual.cost
+_population_cost(cost::Real) = cost
+
+"""
+    $(TYPEDSIGNATURES)
+
 Offer one program to the population and return `nothing`.
 
 The candidate is rejected when it fails, exceeds the program-size limit, or is
@@ -120,8 +137,8 @@ function add_to_population!(iter::GeneticIterator, node::RuleNode; count::Bool =
         return nothing
     end
 
-    first_index = searchsortedfirst([entry.cost for entry in iter.population], cost)
-    last_index = searchsortedlast([entry.cost for entry in iter.population], cost)
+    first_index = searchsortedfirst(iter.population, cost; by = _population_cost)
+    last_index = searchsortedlast(iter.population, cost; by = _population_cost)
 
     if first_index <= last_index
         for i in first_index:last_index
@@ -189,6 +206,8 @@ function initialize!(iter::GeneticIterator)
     end
 
     inputs = [io.in for io in iter.problem.spec]
+    iter.inputs = inputs
+    iter.targets = [io.out for io in iter.problem.spec]
     types = _grammar_types(grammar)
     empty!(iter.extensions)
 

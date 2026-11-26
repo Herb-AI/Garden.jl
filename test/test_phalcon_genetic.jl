@@ -5,7 +5,8 @@ import Random
 import Garden.Phalcon: GeneticIterator, add_to_population!, initialize!, output_interpreter,
     program_cost, with_outputs!, random_subtree, replace_at_path, crossover, mutate,
     _applicable_mutations, _mutation_replace, _mutation_delete, _mutation_insert,
-    next_generation!, find_solution!, population_outputs, update_cost!
+    _all_subtrees, _inputs, _targets, next_generation!, find_solution!,
+    population_outputs, update_cost!
 import Garden.Phalcon: Property, program_interpreter, property_cost, property_grammar
 import Herb: @csgrammar, IOExample, Problem, RuleNode, get_children, get_rule, return_type
 
@@ -127,6 +128,32 @@ safe_div(a, b) = b == 0 ? nothing : div(a, b)
 
         @test Set(iter.extensions[:Int]) == expected
         @test iter.programs_evaluated > 0
+    end
+
+    @testset "Problem inputs and targets are stored once" begin
+        iter = GeneticIterator(
+            grammar,
+            :Int,
+            problem;
+            rng = Random.MersenneTwister(3),
+            max_extension_cost = 1,
+        )
+        initialize!(iter)
+
+        @test _inputs(iter) == [io.in for io in problem.spec]
+        @test _targets(iter) == [io.out for io in problem.spec]
+        @test _inputs(iter) === _inputs(iter)
+        @test _targets(iter) === _targets(iter)
+        @test iter.inputs === _inputs(iter)
+        @test iter.targets === _targets(iter)
+
+        lazy = GeneticIterator(grammar, :Int, problem)
+        @test lazy.inputs === nothing
+        @test lazy.targets === nothing
+        @test _inputs(lazy) == [io.in for io in problem.spec]
+        @test _targets(lazy) == [io.out for io in problem.spec]
+        @test lazy.inputs !== nothing
+        @test lazy.targets !== nothing
     end
 end
 
@@ -298,6 +325,30 @@ end
             push!(produced, operation)
         end
         @test produced == Set([:replace, :delete, :insert])
+    end
+
+    @testset "Applicable mutations match a subtree scan" begin
+        function reference_operations(program)
+            nodes = [node for (node, _) in _all_subtrees(program)]
+            operations = Symbol[:replace]
+            any(node -> iter.recursive_rules[get_rule(node)], nodes) &&
+                push!(operations, :delete)
+            any(
+                node -> return_type(grammar, get_rule(node)) in iter.recursive_types,
+                nodes,
+            ) && push!(operations, :insert)
+            return operations
+        end
+
+        Random.seed!(20240607)
+        for _ in 1:50
+            program = rand(RuleNode, grammar, :Int, 5)
+            with_outputs!(iter.interp, program, inputs)
+            @test _applicable_mutations(iter, program) ==
+                reference_operations(program)
+        end
+        @test _applicable_mutations(iter, a) == reference_operations(a)
+        @test _applicable_mutations(iter, bool_tree) == reference_operations(bool_tree)
     end
 
     @testset "Non-recursive trees only use replacement" begin

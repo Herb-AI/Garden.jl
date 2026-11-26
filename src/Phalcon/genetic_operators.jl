@@ -2,9 +2,15 @@
     $(TYPEDSIGNATURES)
 
 Return the input dictionaries of the iterator's problem, in specification order.
+
+The vector is built on first use and then reused.
 """
 function _inputs(iter::GeneticIterator)
-    return [io.in for io in iter.problem.spec]
+    inputs = iter.inputs
+    inputs === nothing || return inputs
+    inputs = [io.in for io in iter.problem.spec]
+    iter.inputs = inputs
+    return inputs
 end
 
 """
@@ -246,15 +252,22 @@ function _applicable_mutations(
         program::RuleNode
     )::Vector{Symbol}
     grammar = get_grammar(iter)
-    nodes = [node for (node, _) in _all_subtrees(program)]
+
+    deletable = false
+    insertable = false
+    pending = RuleNode[program]
+    while !isempty(pending) && !(deletable && insertable)
+        node = pop!(pending)
+        deletable |= iter.recursive_rules[get_rule(node)]
+        insertable |= return_type(grammar, get_rule(node)) in iter.recursive_types
+        for child in get_children(node)
+            push!(pending, _as_rulenode(child))
+        end
+    end
 
     operations = Symbol[:replace]
-    if any(node -> iter.recursive_rules[get_rule(node)], nodes)
-        push!(operations, :delete)
-    end
-    if any(node -> return_type(grammar, get_rule(node)) in iter.recursive_types, nodes)
-        push!(operations, :insert)
-    end
+    deletable && push!(operations, :delete)
+    insertable && push!(operations, :insert)
     return operations
 end
 
