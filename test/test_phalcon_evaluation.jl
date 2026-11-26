@@ -1,6 +1,9 @@
 using Test
 
-import Garden.Phalcon: output_interpreter, with_outputs!
+import Random
+
+import Garden.Phalcon: _exceeds_output_limit, _output_size_bound, output_interpreter,
+    with_outputs!
 import Herb: @csgrammar, RuleNode, get_children
 
 rule_index(grammar, rhs) = findfirst(r -> r == rhs, grammar.rules)
@@ -92,5 +95,70 @@ concat(a, b) = a * b
 
         @test with_outputs!(interp, program, inputs) === program
         @test program._val == Any["abab"]
+    end
+
+    @testset "Output size bound is an upper bound" begin
+        function bound_holds(values)
+            bound = _output_size_bound(values)
+            bound === nothing && return true
+            return bound >= Base.summarysize(values)
+        end
+
+        shared = "shared string"
+        long = join(fill("needle", 40), " ")
+        vectors = AbstractVector[
+            Int[],
+            Bool[],
+            Nothing[],
+            String[],
+            Any[],
+            Any[1, -2, typemax(Int), typemin(Int)],
+            Any[true, false, true],
+            Any[nothing, nothing, nothing],
+            Any[0x01, 0xff],
+            Any[1.5, -2.25, 0.0],
+            Any['a', 'β'],
+            Any[shared, shared, shared],
+            Any["", "", ""],
+            Any["αβγ", "𝔘𝔫𝔦", "ü"],
+            Any[long, long, ""],
+            [shared, "other", long],
+            String[shared, shared],
+            Union{Nothing, Int}[1, nothing, 3, 1],
+            Union{Nothing, String}["a", nothing],
+        ]
+
+        shrunk_strings = String[shared for _ in 1:100]
+        resize!(shrunk_strings, 2)
+        push!(vectors, shrunk_strings)
+        shrunk_ints = collect(1:100)
+        resize!(shrunk_ints, 3)
+        push!(vectors, shrunk_ints)
+
+        unassigned = Vector{String}(undef, 4)
+        unassigned[2] = "set"
+        push!(vectors, unassigned)
+
+        Random.seed!(20240607)
+        for _ in 1:200
+            n = rand(0:30)
+            ints = rand(-10^6:(10^6), n)
+            push!(vectors, ints)
+            push!(vectors, rand(Bool, n))
+            push!(vectors, [rand(Bool) ? nothing : rand(-3:3) for _ in 1:n])
+            pieces = [Random.randstring(rand(0:20)) for _ in 1:n]
+            if !isempty(pieces)
+                pieces[1] = pieces[end]
+            end
+            push!(vectors, pieces)
+        end
+
+        for values in vectors
+            @test bound_holds(values)
+            exact = Base.summarysize(values)
+            for limit in unique([0, 1, 8, 16, 32, 64, 128, exact - 1, exact, exact + 1])
+                @test _exceeds_output_limit(values, limit) == (exact > limit)
+            end
+        end
     end
 end

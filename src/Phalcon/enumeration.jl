@@ -241,7 +241,7 @@ function _assemble(
         bank.inputs;
         max_output_bytes = bank.max_node_output_bytes,
     )
-    Base.summarysize(outputs) > bank.max_output_bytes && return nothing
+    _exceeds_output_limit(outputs, bank.max_output_bytes) && return nothing
     bank.keep(outputs) || return nothing
 
     type = bank.grammar.types[rule]

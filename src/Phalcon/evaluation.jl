@@ -28,6 +28,74 @@ function program_interpreter(grammar::AbstractGrammar; target_module::Module)
 end
 
 """
+Bytes charged for the array descriptor and the memory header by
+[`_output_size_bound`](@ref).
+"""
+const _OUTPUT_BOUND_HEADER = 64
+
+"""
+Bytes charged for the header of one string by [`_output_size_bound`](@ref).
+"""
+const _OUTPUT_BOUND_STRING_HEADER = 16
+
+"""
+    $(TYPEDSIGNATURES)
+
+Return an upper bound on the memory footprint of `outputs` in bytes, the
+quantity `Base.summarysize` returns, or `nothing` when no bound can be given
+cheaply.
+
+The bound is exact for arrays of inline values and charges every string
+separately, so shared strings are overcounted. It is therefore only used to
+accept an output vector: when the bound exceeds a limit, `Base.summarysize`
+makes the decision. Only `Array`s of `Nothing`, of another isbits type, of an
+isbits union, or of `String` have a bound; every other value returns `nothing`.
+The bound and `Base.summarysize` both use the array storage, so a vector whose
+storage is smaller or larger than its length is handled correctly.
+"""
+function _output_size_bound(outputs)
+    return nothing
+end
+
+function _output_size_bound(outputs::Array)
+    element_type = eltype(outputs)
+    strings = element_type === String
+    # Isbits unions are left out too: from Julia 1.11 on, sizeof(::Memory) does
+    # not count their per-element type selector byte.
+    if !strings && !isbitstype(element_type)
+        return nothing
+    end
+    # The array descriptor and the memory header are a few tens of bytes. Charge
+    # a generous constant instead of relying on their exact layout.
+    hasfield(typeof(outputs), :ref) || return nothing
+    storage = getfield(getfield(outputs, :ref), :mem)::Memory
+
+    bound = _OUTPUT_BOUND_HEADER + sizeof(storage)
+    if strings
+        for i in eachindex(outputs)
+            isassigned(outputs, i) || continue
+            bound += _OUTPUT_BOUND_STRING_HEADER + sizeof(outputs[i])
+        end
+    end
+    return bound
+end
+
+"""
+    $(TYPEDSIGNATURES)
+
+Return true when `outputs` exceeds `limit` bytes, as `Base.summarysize` counts
+them.
+
+[`_output_size_bound`](@ref) settles the common cases without traversing the
+output vector; `Base.summarysize` decides only when the bound is inconclusive.
+"""
+function _exceeds_output_limit(outputs, limit::Int)::Bool
+    bound = _output_size_bound(outputs)
+    bound !== nothing && bound <= limit && return false
+    return Base.summarysize(outputs) > limit
+end
+
+"""
     $(TYPEDSIGNATURES)
 
 Evaluate `node` on every example in `inputs` and store the result in its `_val`
@@ -51,7 +119,7 @@ function evaluate_node!(
 
     result = interp(rule, child_values, inputs)::Vector
 
-    if max_output_bytes < typemax(Int) && Base.summarysize(result) > max_output_bytes
+    if max_output_bytes < typemax(Int) && _exceeds_output_limit(result, max_output_bytes)
         result = fill(nothing, length(result))
     end
 
