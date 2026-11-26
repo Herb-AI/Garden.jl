@@ -191,12 +191,13 @@ end
 Return every vector of `n` nonnegative integers that sums to `total`, in the
 order of the original implementation.
 
-A rule without children has `n == 0`, and then `[[]]` is returned for every
-nonnegative `total`, so a terminal is rebuilt at every higher cost.
+A rule without children has `n == 0`, and then `[[]]` is returned only when
+`total == 0`, so a terminal is built once, at its own cost, instead of at every
+higher cost where observational equivalence rejects it anyway.
 """
 function _compositions(total::Int, n::Int)::Vector{Vector{Int}}
     total < 0 && return Vector{Vector{Int}}()
-    n == 0 && return [Int[]]
+    n == 0 && return total == 0 ? [Int[]] : Vector{Vector{Int}}()
     n == 1 && return [[total]]
 
     result = Vector{Vector{Int}}()

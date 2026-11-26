@@ -1,6 +1,6 @@
 using Test
 
-import Garden.Phalcon: enumerate_by_cost, evaluations, output_interpreter,
+import Garden.Phalcon: _compositions, enumerate_by_cost, evaluations, output_interpreter,
     with_outputs!
 import Herb: @csgrammar, BFSIterator, Contains, RuleNode, addconstraint!, freeze_state,
     get_children, get_rule
@@ -55,6 +55,35 @@ end
         output_vectors = [program._val for program in enumerated_programs]
         @test length(Set(output_vectors)) == length(output_vectors)
         @test evaluations(enumerated) >= length(enumerated_programs)
+    end
+
+    @testset "Compositions and terminal costs" begin
+        @test _compositions(0, 0) == [Int[]]
+        @test isempty(_compositions(1, 0))
+        @test isempty(_compositions(5, 0))
+        @test isempty(_compositions(-1, 0))
+        @test _compositions(3, 1) == [[3]]
+        @test isempty(_compositions(-1, 2))
+        @test _compositions(0, 2) == [[0, 0]]
+        @test _compositions(2, 2) == [[0, 2], [1, 1], [2, 0]]
+        compositions = _compositions(4, 3)
+        @test all(sum(composition) == 4 for composition in compositions)
+        @test length(compositions) == 15
+
+        flat = @csgrammar begin
+            Int = 0 | 1 | _arg_1
+        end
+        flat_interp = output_interpreter(flat; target_module = @__MODULE__)
+        flat_costs = zeros(Int, length(flat.rules))
+        flat_enum = enumerate_by_cost(
+            flat, [:Int], flat_interp, inputs; rule_costs = flat_costs, max_cost = 5
+        )
+        flat_programs = collect(flat_enum)
+
+        # Each terminal is built once, at cost zero, and not again at every
+        # higher cost.
+        @test length(flat_programs) == 3
+        @test evaluations(flat_enum) == 3
     end
 
     @testset "Invalid arguments are rejected" begin

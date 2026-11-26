@@ -63,7 +63,7 @@ For this problem the script prints:
 solution: 1 + (_arg_1 + _arg_1)
 properties: 1
 failed property searches: 0
-programs evaluated: 158
+programs evaluated: 154
 iterations: 2
 ```
 
