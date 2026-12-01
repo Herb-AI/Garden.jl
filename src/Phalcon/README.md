@@ -211,3 +211,37 @@ Other differences:
   initial-population programs above `max_extension_cost`
   (`max_initial_population_size`), and the batch and domain PHALCON variants are
   not ported.
+
+## Improvements over the original
+
+The commits from "Cache the property cost per output vector" on improve on the
+original. The first three make the search faster. They change no search
+decision for outputs whose types a property cannot tell apart, and on the
+benchmark every solution and every count is identical to the original. The
+fourth only removes evaluations that observational equivalence always rejected,
+but it can still change which property is chosen. The last two fix problems of
+the original and do change behaviour.
+
+- **Property cost cache:** the cost of an output vector is computed once per
+  property set, because the genetic search offers the same outputs many times.
+  Outputs that are `isequal` share one entry, so `1` and `1.0` get the same
+  cost even when a property tells them apart.
+- **Output size bound:** an exact `Base.summarysize` traversal runs only when a
+  cheap upper bound for vectors of strings and inline values exceeds the limit.
+- **No temporary arrays in the genetic search:** inputs and targets are stored
+  once, the population is searched by cost without building a cost array, and the
+  applicable mutations are found without listing all subtrees.
+- **Terminals only at their own cost:** the bank no longer rebuilds every terminal
+  at every higher cost, where observational equivalence always rejected it. The
+  bank holds the same programs. Under a property evaluation budget the saved
+  evaluations let the property search reach candidates the original never saw,
+  so the chosen property and then the solution can differ for the same seed.
+- **Parents from the whole population:** when no population member has children,
+  for example when all costs are 0 on a small grammar, parents are drawn from the
+  whole population. The original throws `ArgumentError("The selection pool is
+  empty")`. Runs that have members with children draw parents as before.
+- **No repeated properties:** a property that was already selected is skipped in
+  later property searches, as the paper treats the property set as a set. The
+  original can select it again, which doubles its weight in the property cost and
+  uses one of the `max_properties` slots. This can change which property is
+  selected.
