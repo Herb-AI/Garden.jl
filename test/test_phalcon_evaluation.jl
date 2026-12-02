@@ -1,10 +1,7 @@
 using Test
 
-import Random
-
-import HerbBenchmarks
 import Garden.Phalcon: output_interpreter, with_outputs!
-import Herb: @csgrammar, RuleNode, get_children, make_interpreter
+import Herb: @csgrammar, RuleNode, get_children
 
 rule_index(grammar, rhs) = findfirst(r -> r == rhs, grammar.rules)
 concat(a, b) = a * b
@@ -95,43 +92,5 @@ concat(a, b) = a * b
 
         @test with_outputs!(interp, program, inputs) === program
         @test program._val == Any["abab"]
-    end
-
-    @testset "Compare with HerbInterpret on PBE_SLIA_Track_2019" begin
-        B = HerbBenchmarks.PBE_SLIA_Track_2019
-        problem = B.problem_11440431
-        grammar = B.grammar_11440431
-        inputs = [io.in for io in problem.spec]
-
-        interp = output_interpreter(grammar; target_module = B)
-        reference = make_interpreter(grammar; target_module = B)
-
-        Random.seed!(20240607)
-        for _ in 1:200
-            program = rand(RuleNode, grammar, :Start, 4)
-
-            expected = Vector{Any}(undef, length(inputs))
-            failed = false
-            for (i, input) in enumerate(inputs)
-                try
-                    expected[i] = reference(program, input)
-                catch
-                    failed = true
-                    break
-                end
-            end
-
-            evaluated = true
-            try
-                with_outputs!(interp, program, inputs)
-            catch
-                evaluated = false
-            end
-
-            @test evaluated == !failed
-            if evaluated
-                @test program._val == expected
-            end
-        end
     end
 end

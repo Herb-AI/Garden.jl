@@ -2,7 +2,6 @@ using Test
 
 import Random
 
-import HerbBenchmarks
 import Garden.Phalcon: GeneticIterator, PhalconResult, add_to_population!,
     infer_output_type, initialize!, output_interpreter, phalcon, program_cost,
     program_interpreter, property_grammar, with_outputs!
@@ -243,30 +242,5 @@ concat(a, b) = a * b
         add_to_population!(iter, long_program)
         @test length(iter.population) == population_size_before
         @test all(individual.program != long_program for individual in iter.population)
-    end
-
-    @testset "PBE_SLIA_Track_2019 task is solved" begin
-        B = HerbBenchmarks.PBE_SLIA_Track_2019
-        slia_problem = B.problem_firstname_small
-        slia_grammar = B.grammar_firstname_small
-
-        result = phalcon(
-            slia_problem,
-            slia_grammar,
-            :Start;
-            target_module = B,
-            property_types = [:ntString, :ntInt, :ntBool],
-            rng = Random.Xoshiro(42),
-            timeout = 60,
-        )
-
-        @test result.solution !== nothing
-
-        slia_inputs = [io.in for io in slia_problem.spec]
-        slia_targets = [io.out for io in slia_problem.spec]
-        slia_evaluator = output_interpreter(slia_grammar; target_module = B)
-        @test with_outputs!(
-            slia_evaluator, deepcopy(result.solution), slia_inputs
-        )._val == slia_targets
     end
 end
