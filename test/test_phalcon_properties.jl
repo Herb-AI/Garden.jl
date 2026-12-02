@@ -86,7 +86,7 @@ end
 
     function select_with(
             samples; agreement_threshold = 1, max_evaluations = 10_000,
-            deadline = Inf
+            deadline = Inf, selected = Property[]
         )
         return select_property(
             grammar = property_g,
@@ -96,6 +96,7 @@ end
             sample_outputs = samples,
             property_types = [:Int, :Bool],
             rule_costs = property_costs,
+            selected = selected,
             agreement_threshold = agreement_threshold,
             max_evaluations = max_evaluations,
             deadline = deadline,
@@ -120,6 +121,15 @@ end
         )
         @test selected.target_values == brute_targets
         @test selected.agreement == brute_agreement
+    end
+
+    @testset "A selected property is not selected again" begin
+        samples = [Any[1, 2, 3, 4], Any[3, 6, 9, 12], Any[2, 3, 4, 5]]
+        first_property, _ = select_with(samples)
+        second_property, _ = select_with(samples; selected = [first_property])
+
+        @test second_property isa Property
+        @test second_property.program != first_property.program
     end
 
     @testset "Agreement threshold returns the first positive candidate" begin

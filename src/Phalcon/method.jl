@@ -134,6 +134,7 @@ function phalcon(
             sample_outputs = population_outputs(iter),
             property_types = property_types,
             rule_costs = property_rule_costs,
+            selected = properties,
             agreement_threshold = agreement_threshold,
             max_evaluations = max_property_evaluations,
             max_output_bytes = max_output_bytes,

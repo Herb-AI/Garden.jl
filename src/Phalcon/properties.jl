@@ -119,6 +119,9 @@ with the lowest positive agreement is returned once `max_evaluations` is
 reached or the enumeration ends. When the deadline expires no property is
 returned. The deadline is a `time()` value and is checked once per candidate.
 
+Candidates equal to a program in `selected` are skipped, so a property is never
+selected twice.
+
 The search returns `(nothing, 0)` without enumerating when `max_evaluations` is
 zero, or when no property type has a finite expression.
 
@@ -137,6 +140,7 @@ function select_property(;
         sample_outputs::Vector{<:AbstractVector},
         property_types::Vector{Symbol},
         rule_costs::Vector{Int},
+        selected::Vector{Property} = Property[],
         agreement_threshold::Int = 1,
         max_evaluations::Int = 10_000,
         max_output_bytes::Int = 21 * 1024^2,
@@ -179,6 +183,7 @@ function select_property(;
     best = nothing
     for candidate in enumerator
         time() >= deadline && return (nothing, evaluations(enumerator))
+        any(property -> property.program == candidate, selected) && continue
 
         outputs = candidate._val
         target_values = outputs[1:n]
