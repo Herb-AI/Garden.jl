@@ -271,11 +271,11 @@ end
 Create one generation from the current population.
 
 Parents are drawn uniformly with replacement from the members larger than one
-node. For every batch, two mutations, one crossover and one mutation of that
-crossover are offered to the population. All four children are added before the
-stop conditions are checked. The deadline is checked before the batch and after
-the first three children; when it expires, the rest of that batch is neither
-built nor added.
+node, or from the whole population when there are none. For every batch, two
+mutations, one crossover and one mutation of that crossover are offered to the
+population. All four children are added before the stop conditions are
+checked. The deadline is checked before the batch and after the first three
+children; when it expires, the rest of that batch is neither built nor added.
 """
 function next_generation!(
         iter::GeneticIterator;
@@ -285,7 +285,7 @@ function next_generation!(
         individual for individual in iter.population
             if length(individual.program) > 1
     ]
-    isempty(pool) && throw(ArgumentError("The selection pool is empty"))
+    isempty(pool) && (pool = iter.population)
 
     rounds = cld(iter.candidate_pool_size, 4)
     for _ in 1:rounds

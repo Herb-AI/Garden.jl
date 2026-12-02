@@ -152,6 +152,33 @@ concat(a, b) = a * b
         @test result.time < 30
     end
 
+    @testset "A population of terminals still evolves" begin
+        # With no properties every cost is 0, so the population holds only
+        # terminals and has no member with children to draw parents from.
+        small_grammar = @csgrammar begin
+            Int = 0 | 1 | 2 | _arg_1
+            Int = Int + Int
+            Int = Int * Int
+        end
+        cubic = Problem(
+            [
+                IOExample(input, input[:_arg_1]^3 + 7) for input in inputs
+            ]
+        )
+        result = phalcon(
+            cubic,
+            small_grammar,
+            :Int;
+            target_module = @__MODULE__,
+            property_types = [:Int],
+            rng = Random.Xoshiro(1),
+            population_size = 3,
+            timeout = 60,
+        )
+
+        @test result isa PhalconResult
+    end
+
     @testset "A string task that needs a property is solved" begin
         string_grammar = @csgrammar begin
             ntString = "-" | _arg_1
