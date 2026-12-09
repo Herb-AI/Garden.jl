@@ -144,7 +144,9 @@ This module puts Herb's conventions first and the original code second: it
 changes the original's behaviour only where Herb's conventions or input checks
 require it, and every such change is listed here.
 
-The module follows the original code for the benchmark configuration:
+The defaults of `phalcon` follow the paper's experiments (population 100, no
+limit on the number of properties). The comparison below used the original
+code's benchmark configuration instead:
 population 20, 2000 candidates, 10 stagnant generations, extension cost 1,
 program size 50, 20 properties, 10,000 property evaluations, agreement
 threshold 1, restart on property, rule cost 1 for every `Expr` rule and 0

@@ -31,6 +31,11 @@ programs of the same grammar extended with an output rule and are typed by
 `property_types`. The call stops when a solution is found, when the property
 limits are reached, or when `timeout` seconds have elapsed.
 
+The defaults follow the experiments of the PHALCON paper: a population of 100
+and no limit on the number of properties. Without that limit a search on a task
+it cannot solve only stops at `timeout`, which is unlimited by default, so pass
+a `timeout` or a finite `max_properties`.
+
 `rule_costs` defaults to one for every rule whose right-hand side is an `Expr`
 and zero otherwise. `timeout` is a number of seconds; internally all deadlines
 are `time()` values. Property programs are limited to `max_output_bytes` bytes
@@ -53,12 +58,12 @@ function phalcon(
         property_types::Vector{Symbol},
         rule_costs::Union{Nothing, Vector{Int}} = nothing,
         rng::AbstractRNG = default_rng(),
-        population_size = 20,
+        population_size = 100,
         candidate_pool_size = 2000,
         max_generations_without_improvement = 10,
         max_extension_cost = 1,
         max_program_size = 50,
-        max_properties = 20,
+        max_properties = typemax(Int),
         max_property_evaluations = 10_000,
         agreement_threshold = 1,
         restart_on_property = true,
