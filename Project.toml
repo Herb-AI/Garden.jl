@@ -5,10 +5,14 @@ version = "0.1.1"
 [deps]
 DocStringExtensions = "ffbed154-4ef7-542d-bbb7-c09d3a79fcae"
 Herb = "c09c6b7f-4f63-49de-90d9-97a3563c0f4a"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 RuntimeGeneratedFunctions = "7e49a35a-f44a-4d26-94aa-eba1b4ca6b47"
+StatsBase = "2913bbd2-ae8a-5f71-8c99-4fb6c76f3a91"
 
 [compat]
 DocStringExtensions = "0.9.3"
 Herb = "1"
+Random = "1"
 RuntimeGeneratedFunctions = "0.5.17"
+StatsBase = "0.34"
 julia = "1.10"
